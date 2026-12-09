@@ -1,4 +1,6 @@
 set(EXTCPPSRC
+	external/looking_glass_plus/main.cpp
+	external/looking_glass_plus/looking_glass_plus.cpp
 	external/ble_rx_plus/main.cpp
 	external/ble_rx_plus/ble_rx_plus.cpp
 	#afsk_rx   16 byte
@@ -416,6 +418,7 @@ set(EXTCPPSRC
 )
 
 set(EXTAPPLIST
+	looking_glass_plus
 	ble_rx_plus
 	afsk_rx
 	calculator

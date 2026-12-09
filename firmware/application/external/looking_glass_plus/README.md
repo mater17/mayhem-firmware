@@ -1,0 +1,3 @@
+# Looking Glass Plus
+
+Experimental external app derived from the built-in Looking Glass. Set MIN/MAX in MHz, then Save and type a name on the device. The file LOOKINGGLASS/PLUS_USER.TXT is appended in the existing min,max,label format. The preset dropdown and < / > buttons recall ranges immediately; navigation wraps and skips Manual. Up to 64 presets (including existing TXT entries, excluding Manual). Duplicate names are rejected. Save button status: OK, Err, Dup, Full. Existing presets are read, not overwritten. Settings are separate from built-in Looking Glass. No editing/deletion UI yet. Exact firmware compatibility and on-device operation must be verified before use.
