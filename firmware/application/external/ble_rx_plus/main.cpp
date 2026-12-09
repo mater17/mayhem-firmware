@@ -26,7 +26,7 @@
 
 namespace ui::external_app::ble_rx_plus {
 void initialize_app(ui::NavigationView& nav) {
-    nav.push<ui::BLERxViewPlus>();
+    nav.push<BLERxViewPlus>();
 }
 }  // namespace ui::external_app::ble_rx_plus
 

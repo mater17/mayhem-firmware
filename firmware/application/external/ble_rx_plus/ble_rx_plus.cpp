@@ -48,6 +48,8 @@ namespace fs = std::filesystem;
 #define BLE_RX_LIST_SAVE_ERROR 3
 #define BLE_RX_ENTRY_SAVE_ERROR 4
 
+namespace ui::external_app::ble_rx_plus {
+
 static uint8_t ble_rx_error = BLE_RX_NO_ERROR;
 
 void BLELoggerPlus::log_raw_data(const std::string& data) {
@@ -130,7 +132,6 @@ void reverse_byte_arrayPlus(uint8_t* arr, int length) {
     }
 }
 
-namespace ui {
 
 std::string pdu_type_to_stringPlus(ADV_PDU_TYPEPlus type) {
     std::string pduTypeStr = "";
@@ -176,13 +177,17 @@ std::string pdu_type_to_stringPlus(ADV_PDU_TYPEPlus type) {
     return pduTypeStr;
 }
 
+} // namespace ui::external_app::ble_rx_plus
+
+namespace ui {
 template <>
-void RecentEntriesTable<BleRecentEntriesPlus>::draw(
+void RecentEntriesTable<external_app::ble_rx_plus::BleRecentEntriesPlus>::draw(
     const Entry& entry,
     const Rect& target_rect,
     Painter& painter,
     const Style& style,
     RecentEntriesColumns& columns) {
+    using namespace external_app::ble_rx_plus;
     std::string line{};
     line.reserve(40);
     if (!entry.nameString.empty() && entry.include_name) {
@@ -219,6 +224,10 @@ void RecentEntriesTable<BleRecentEntriesPlus>::draw(
 
     painter.draw_string(target_rect.location(), row_style, line);
 }
+
+} // namespace ui
+
+namespace ui::external_app::ble_rx_plus {
 
 BleRecentEntryDetailViewPlus::BleRecentEntryDetailViewPlus(NavigationView& nav, const BleRecentEntryPlus& entry)
     : nav_{nav},
@@ -1318,4 +1327,4 @@ bool BLERxViewPlus::parse_beacon_data(const uint8_t* data, uint8_t length, std::
     return true;
 }
 
-} /* namespace ui */
+} // namespace ui::external_app::ble_rx_plus

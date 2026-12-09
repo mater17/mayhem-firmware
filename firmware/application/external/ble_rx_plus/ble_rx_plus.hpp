@@ -48,6 +48,8 @@
 #include "chcore.h"
 #include "chheap.h"
 
+namespace ui::external_app::ble_rx_plus {
+
 class BLELoggerPlus {
    public:
     Optional<File::Error> append(const std::filesystem::path& filename) {
@@ -60,7 +62,6 @@ class BLELoggerPlus {
     LogFile log_file{};
 };
 
-namespace ui {
 typedef enum {
     ADV_IND = 0,
     ADV_DIRECT_IND = 1,
@@ -463,6 +464,6 @@ class BLERxViewPlus : public View {
     size_t max_recent_entries = 64;
 }; /* BLERxViewPlus */
 
-} /* namespace ui */
+} // namespace ui::external_app::ble_rx_plus
 
 #endif /*__UI_AFSK_RX_H__*/
