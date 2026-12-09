@@ -1,4 +1,6 @@
 set(EXTCPPSRC
+	external/wifi_analyzer/main.cpp
+	external/wifi_analyzer/wifi_analyzer.cpp
 	external/ble_rx_plus/main.cpp
 	external/ble_rx_plus/ble_rx_plus.cpp
 	#afsk_rx   16 byte
@@ -416,6 +418,7 @@ set(EXTCPPSRC
 )
 
 set(EXTAPPLIST
+	wifi_analyzer
 	ble_rx_plus
 	afsk_rx
 	calculator

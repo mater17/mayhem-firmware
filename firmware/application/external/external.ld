@@ -120,6 +120,7 @@ MEMORY
     ram_external_app_aprs_rx               (rwx) : org = 0xAE0F0000, len = 32k
     ram_external_app_aprs_tx               (rwx) : org = 0xAE100000, len = 32k
     ram_external_app_ble_rx_plus           (rwx) : org = 0xAE110000, len = 32k
+    ram_external_app_wifi_analyzer (rwx) : org = 0xAE120000, len = 32k
 }
 
 SECTIONS
@@ -707,4 +708,9 @@ SECTIONS
         KEEP(*(.external_app.app_ble_rx_plus.application_information));
         *(*ui*external_app*ble_rx_plus*);
     } > ram_external_app_ble_rx_plus
+    .external_app_wifi_analyzer : ALIGN(4) SUBALIGN(4)
+    {
+        KEEP(*(.external_app.app_wifi_analyzer.application_information));
+        *(*ui*external_app*wifi_analyzer*);
+    } > ram_external_app_wifi_analyzer
 }
