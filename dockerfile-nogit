@@ -10,8 +10,12 @@ VOLUME /havoc
 WORKDIR /havoc/firmware
 
 # Fetch dependencies from APT
-RUN apt-get update \
- && apt-get install -y git tar wget dfu-util cmake python3 python3-pip python3-yaml ccache bzip2 liblz4-tool curl ninja-build \
+RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources \
+ && for attempt in 1 2 3; do \
+      rm -rf /var/lib/apt/lists/*; \
+      apt-get update && apt-get install -y --no-install-recommends git tar wget dfu-util cmake python3 python3-pip python3-yaml ccache bzip2 liblz4-tool curl ninja-build && break; \
+      if [ "$attempt" = 3 ]; then exit 1; fi; sleep 15; \
+    done \
  && apt-get -qy autoremove \
  && rm -rf /var/lib/apt/lists/*
 
