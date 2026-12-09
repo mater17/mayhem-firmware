@@ -1,4 +1,6 @@
 set(EXTCPPSRC
+	external/ble_rx_plus/main.cpp
+	external/ble_rx_plus/ble_rx_plus.cpp
 	#afsk_rx   16 byte
 	external/afsk_rx/main.cpp
 	external/afsk_rx/ui_afsk_rx.cpp
@@ -414,6 +416,7 @@ set(EXTCPPSRC
 )
 
 set(EXTAPPLIST
+	ble_rx_plus
 	afsk_rx
 	calculator
 	font_viewer
