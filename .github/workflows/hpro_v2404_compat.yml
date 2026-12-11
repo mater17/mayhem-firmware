@@ -1,0 +1,42 @@
+name: HPro v2.4.0.4 reference compatibility build
+on:
+  push:
+    branches: [dev/hpro-v2404-compat]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Build reference toolchain
+        run: docker build -t portapack-compat -f dockerfile-nogit .
+      - name: Compile upstream 2026-09-20 for PRALINE
+        run: |
+          mkdir -p build
+          docker run --rm -e VERSION_STRING=n_260920 -v "${{ github.workspace }}:/havoc" portapack-compat make -DBOARD=PRALINE
+      - name: Collect reference binaries and symbols (not for installation)
+        run: |
+          set -eux
+          mkdir -p output/REFERENCE_ONLY
+          cp build/firmware/application/calculator.ppma output/REFERENCE_ONLY/
+          cp build/firmware/application/adsbrx.ppma output/REFERENCE_ONLY/
+          cp build/firmware/application/application.elf output/REFERENCE_ONLY/
+          cp build/firmware/application/application.map output/REFERENCE_ONLY/
+          cp build/firmware/portapack-mayhem-firmware.bin output/REFERENCE_ONLY/firmware_hpro.bin
+          docker run --rm --entrypoint arm-none-eabi-nm -v "${{ github.workspace }}:/havoc" portapack-compat -n -C /havoc/build/firmware/application/application.elf > output/REFERENCE_ONLY/application.symbols.txt
+          git rev-parse HEAD > output/REFERENCE_ONLY/commit.txt
+          git submodule status --recursive > output/REFERENCE_ONLY/submodules.txt
+          docker run --rm --entrypoint arm-none-eabi-gcc portapack-compat --version > output/REFERENCE_ONLY/toolchain.txt
+          python3 firmware/tools/hpro_reference_report.py output/REFERENCE_ONLY | tee output/REFERENCE_ONLY/comparison.txt
+          cp HPRO_COMPAT.md output/README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HPro_v2404_reference_NOT_FOR_FLASH
+          path: output/
+          if-no-files-found: error
