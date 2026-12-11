@@ -1,0 +1,62 @@
+name: n_261211 HPro custom apps migration
+on:
+  push:
+    branches: [dev/n261211-apps]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: stock-check
+            version: n_261211
+          - kind: matched
+            version: n_261211-m17
+    name: HPro ${{ matrix.kind }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Generate external app regions
+        run: python3 tools/update_external_tier_ld.py
+      - name: Build toolchain
+        run: docker build -t portapack-dev -f dockerfile-nogit .
+      - name: Compile PRALINE
+        run: |
+          mkdir -p build
+          docker run --rm -e VERSION_STRING=${{ matrix.version }} -v "${{ github.workspace }}:/havoc" portapack-dev make -DBOARD=PRALINE
+      - name: Verify custom app headers and checksums
+        run: |
+          mkdir -p output
+          python3 tools/m17_validate_apps.py build/firmware/application "${{ matrix.version }}" | tee output/app_validation.txt
+        shell: bash
+      - name: Package matched firmware and all apps
+        if: matrix.kind == 'matched'
+        run: |
+          set -eux
+          mkdir -p output/FIRMWARE output/APPS
+          cp build/firmware/portapack-mayhem-firmware.bin output/FIRMWARE/firmware_hpro_n261211_m17.bin
+          cp build/firmware/application/*.ppma output/APPS/
+          cp build/firmware/standalone/*/*.ppmp output/APPS/
+          cp M17_N261211.md output/README.md
+          (cd output && sha256sum FIRMWARE/* APPS/* > SHA256SUMS.txt)
+      - name: Compare candidate firmware to official released firmware
+        if: matrix.kind == 'stock-check'
+        run: |
+          set -eux
+          curl -fL --retry 3 https://github.com/portapack-mayhem/mayhem-firmware/releases/download/nightly-tag-2026-12-11/FIRMWARE_mayhem_nightly_n_261211.zip -o /tmp/official.zip
+          unzip -p /tmp/official.zip firmware/firmware_hpro.bin > /tmp/official_hpro.bin
+          test "$(stat -c%s /tmp/official_hpro.bin)" = 4194304
+          python3 tools/m17_compare_stock.py /tmp/official_hpro.bin build/firmware/portapack-mayhem-firmware.bin build/firmware/application output | tee output/stock_comparison.txt
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HPro_n261211_${{ matrix.kind }}
+          path: output/
+          if-no-files-found: error

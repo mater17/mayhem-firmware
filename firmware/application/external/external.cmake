@@ -1,4 +1,10 @@
 set(EXTCPPSRC
+	external/ble_rx_plus/main.cpp
+	external/ble_rx_plus/ble_rx_plus.cpp
+	external/wifi_analyzer/main.cpp
+	external/wifi_analyzer/wifi_analyzer.cpp
+	external/looking_glass_plus/main.cpp
+	external/looking_glass_plus/looking_glass_plus.cpp
 	#afsk_rx   16 byte
 	external/afsk_rx/main.cpp
 	external/afsk_rx/ui_afsk_rx.cpp
@@ -453,6 +459,9 @@ set(EXTCPPSRC
 )
 
 set(EXTAPPLIST
+	ble_rx_plus
+	wifi_analyzer
+	looking_glass_plus
 	afsk_rx
 	calculator
 	font_viewer
