@@ -5,64 +5,52 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   stock:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 5a2d755e436bfb364c1058334e7387ba322cc96a
-          path: stock
-          fetch-depth: 0
-          submodules: recursive
       - uses: actions/checkout@v4
         with:
           path: custom
           fetch-depth: 0
           submodules: recursive
-      - name: Build ARM toolchain
-        run: docker build -t portapack-stock -f custom/dockerfile-nogit custom
-      - name: Build exact unmodified upstream reference
-        run: docker run --rm -e VERSION_STRING=n_261211 -e SOURCE_DATE_EPOCH=1796948118 -v "${{ github.workspace }}/stock:/havoc" portapack-stock make -DBOARD=PRALINE
-      - name: Compile migrated app sources
-        run: docker run --rm -e VERSION_STRING=n_261211 -v "${{ github.workspace }}/custom:/havoc" portapack-stock make -DBOARD=PRALINE
-      - name: Download official firmware for verification
+      - name: Reuse verified reference and compiled app objects from run 49018928040
+        uses: actions/download-artifact@v4
+        with:
+          name: n261211_stock_link_inputs_NOT_FOR_INSTALL
+          run-id: 49018928040
+          github-token: ${{ github.token }}
+          path: inputs
+      - name: Check reused inputs
         run: |
           set -eux
-          curl -fL --retry 3 https://github.com/portapack-mayhem/mayhem-firmware/releases/download/nightly-tag-2026-12-11/FIRMWARE_mayhem_nightly_n_261211.zip -o /tmp/official.zip
-          unzip -p /tmp/official.zip firmware/firmware_hpro.bin > stock/official_hpro.bin
-          test "$(stat -c%s stock/official_hpro.bin)" = 4194304
+          test -f inputs/stock/build/firmware/application/application.elf
+          test -f inputs/custom/build/firmware/application/CMakeFiles/application.elf.dir/external/ble_rx_plus/ble_rx_plus.cpp.obj
+          cmp inputs/stock/official_hpro.bin inputs/stock/build/firmware/portapack-mayhem-firmware.bin
+          echo '02a9f38cedcea11d699525880f445c6f709d554cc16f9a8116573bf95e9f7abc  inputs/stock/official_hpro.bin' | sha256sum -c -
+      - name: Build ARM toolchain
+        run: docker build -t portapack-stock -f custom/dockerfile-nogit custom
+      - name: Compile stock-only compatibility functions (no firmware rebuild)
+        run: |
+          set -o pipefail
+          mkdir -p output inputs/custom/stock_compat
+          docker run --rm -e VERSION_STRING=n_261211 --entrypoint bash -v "${{ github.workspace }}/custom:/havoc" -v "${{ github.workspace }}/inputs:/inputs" portapack-stock -c 'cd /havoc && cmake -S . -B build -DBOARD=PRALINE -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && python3 tools/m17_compile_stock_shims.py /havoc /inputs/custom/stock_compat' 2>&1 | tee output/compat-compile.txt
       - name: Relink apps against stock M0 and verify
         run: |
           set -o pipefail
           mkdir -p output
-          docker run --rm --entrypoint python3 -v "${{ github.workspace }}/stock:/stock:ro" -v "${{ github.workspace }}/custom:/havoc:ro" -v "${{ github.workspace }}/output:/output" portapack-stock /havoc/tools/m17_link_stock_apps.py /stock /havoc /output 2>&1 | tee output/stock-link-report.txt
+          docker run --rm --entrypoint python3 -v "${{ github.workspace }}/inputs:/inputs:ro" -v "${{ github.workspace }}/custom:/havoc:ro" -v "${{ github.workspace }}/output:/output" portapack-stock /havoc/tools/m17_link_stock_apps.py /inputs/stock /inputs/custom /output 2>&1 | tee output/stock-link-report.txt
       - name: Upload diagnostic report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: n261211_stock_link_diagnostics
           path: |
-            output/stock-link-report.txt
+            output/*.txt
             output/diagnostic/*.txt
             output/diagnostic/*.map
-          if-no-files-found: warn
-      - name: Preserve link inputs if verification or relinking fails
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: n261211_stock_link_inputs_NOT_FOR_INSTALL
-          path: |
-            stock/official_hpro.bin
-            stock/build/firmware/portapack-mayhem-firmware.bin
-            stock/build/firmware/application/application.elf
-            stock/build/firmware/application/application.bin
-            stock/build/firmware/baseband/PBTR.bin
-            stock/build/firmware/baseband/PSPE.bin
-            custom/build/firmware/application/CMakeFiles/application.elf.dir/external/ble_rx_plus/*.cpp.obj
-            custom/build/firmware/application/CMakeFiles/application.elf.dir/external/wifi_analyzer/*.cpp.obj
-            custom/build/firmware/application/CMakeFiles/application.elf.dir/external/looking_glass_plus/*.cpp.obj
           if-no-files-found: warn
       - name: Package apps only (no firmware flash)
         uses: actions/upload-artifact@v4

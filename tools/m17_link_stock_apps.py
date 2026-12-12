@@ -70,6 +70,17 @@ if official != rebuilt:
     raise RuntimeError("Complete stock flash differs even though M0 matches; no app release")
 print("FULL STOCK FLASH VERIFIED")
 stock_symbols = symbols(reference)
+# The two retained private functions have been checked against the exact
+# stock ELF/disassembly. Neither is a constant-propagation clone.
+verified_private = {
+    "_ZN8basebandL12send_messageEPK7Message.lto_priv.0": (0x7cb55, 48),
+    "_ZN3lcd12_GLOBAL__N_136lcd_vertical_scrolling_start_addressEj.lto_priv.0": (0x8a1a5, 26),
+}
+for name, (addr, size) in verified_private.items():
+    require(name in stock_symbols and stock_symbols[name][:3] == (addr, size, "FUNC"),
+            "Unexpected stock private function: " + name)
+require(sha(official) == "02a9f38cedcea11d699525880f445c6f709d554cc16f9a8116573bf95e9f7abc",
+        "Wrong reference release")
 # Link with the original reference ELF as an address-only input. The M0 is not rebuilt with
 # custom source dependencies. All undefined references must resolve from that ELF, or fail.
 # All code/rodata/static state emitted by each app's own translation units stays in its own RAM.
@@ -86,6 +97,9 @@ def link_app(app, tag):
         matches = [p for p in matches if p.is_file()]
         require(len(matches) == 1, f"{app}: expected one object for {stem}; found {matches}; directory entries: {sorted(p.name for p in directory.glob('*'))}")
         objs.append(matches[0])
+    shim = custom / "stock_compat" / (app + ".obj")
+    require(shim.is_file(), f"{app}: missing compatibility object {shim}")
+    objs.append(shim)
     print(f"{app}: linking {[str(p) for p in objs]}", flush=True)
     (work / (app + ".object-undefined.txt")).write_text(run("arm-none-eabi-nm", "-u", *objs))
     lds = work / (app+".ld")
