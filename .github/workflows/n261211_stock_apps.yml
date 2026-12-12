@@ -24,7 +24,7 @@ jobs:
       - name: Build ARM toolchain
         run: docker build -t portapack-stock -f custom/dockerfile-nogit custom
       - name: Build exact unmodified upstream reference
-        run: docker run --rm -e VERSION_STRING=n_261211 -v "${{ github.workspace }}/stock:/havoc" portapack-stock make -DBOARD=PRALINE
+        run: docker run --rm -e VERSION_STRING=n_261211 -e SOURCE_DATE_EPOCH=1796948118 -v "${{ github.workspace }}/stock:/havoc" portapack-stock make -DBOARD=PRALINE
       - name: Compile migrated app sources
         run: docker run --rm -e VERSION_STRING=n_261211 -v "${{ github.workspace }}/custom:/havoc" portapack-stock make -DBOARD=PRALINE
       - name: Download official firmware for verification

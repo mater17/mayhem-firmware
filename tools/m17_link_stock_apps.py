@@ -26,7 +26,11 @@ def sha(data):
 
 def run(*args):
     print("+", " ".join(map(str,args)), flush=True)
-    return subprocess.check_output([str(a) for a in args], stderr=subprocess.STDOUT, text=True)
+    try:
+        return subprocess.check_output([str(a) for a in args], stderr=subprocess.STDOUT, text=True)
+    except subprocess.CalledProcessError as exc:
+        print(exc.output, flush=True)
+        raise
 
 def require(condition, message):
     if not condition:
@@ -51,10 +55,18 @@ if not official.startswith(m0):
     other = official[:len(m0)]
     first = next((i for i,(a,b) in enumerate(zip(m0,other)) if a!=b),0)
     changed = sum(a!=b for a,b in zip(m0,other))
+    for i, (a, b) in enumerate(zip(m0, other)):
+        if a != b and i < first + 128:
+            print(f"  M0 offset {i:#x}: rebuilt={a:#04x} official={b:#04x}")
+    print("Rebuilt shell timestamp bytes:", repr(m0[0xbbb0f:0xbbb3f]))
+    print("Official shell timestamp bytes:", repr(other[0xbbb0f:0xbbb3f]))
     raise RuntimeError(f"Stock M0 cannot be verified: {changed} differing bytes, first at {first:#x}. No apps released.")
 print("STOCK M0 VERIFIED: exact byte-for-byte match with installed release")
 # Require the complete flash to match too: baseband, persistent ABI and FPGA are not guessed.
-require(official == rebuilt, "Complete stock flash differs even though M0 matches; no app release")
+if official != rebuilt:
+    changed = [i for i,(a,b) in enumerate(zip(official,rebuilt)) if a!=b]
+    print(f"Complete flash difference: {len(changed)} bytes; first offsets: {[hex(i) for i in changed[:32]]}")
+    raise RuntimeError("Complete stock flash differs even though M0 matches; no app release")
 print("FULL STOCK FLASH VERIFIED")
 stock_symbols = symbols(reference)
 # Link with the original reference ELF as an address-only input. The M0 is not rebuilt with

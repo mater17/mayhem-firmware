@@ -7,3 +7,7 @@ This branch retains all three migrated apps from dev/n261211-apps. That branch's
 The workflow releases an APPS-only artifact only when all checks succeed. No firmware is packaged for flashing. No loader check is removed or bypassed. Static checks are not equivalent to device testing.
 
 If the reference differs or an app cannot resolve against stock symbols, inspect the diagnostics; do not install an app from an unverified build. Existing official firmware and apps should be retained.
+
+## Reproducible build timestamp
+
+Official release artifact 16471324328 (SHA256 02a9f38cedcea11d699525880f445c6f709d554cc16f9a8116573bf95e9f7abc) contains shell build date `Dec 11 2026` at 0xBBB0F and time `00:15:18` at 0xBBB36. The first reference attempt differed in seven M0 bytes, first at 0xBBB14 within that date. Set SOURCE_DATE_EPOCH to the official timestamp for the unmodified reference build. Keep the full exact-byte comparison gate unchanged; this is a reproducibility fix, not a version or comparison bypass.
