@@ -46,6 +46,23 @@ jobs:
           path: |
             output/stock-link-report.txt
             output/diagnostic/*.txt
+            output/diagnostic/*.map
+          if-no-files-found: warn
+      - name: Preserve link inputs if verification or relinking fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n261211_stock_link_inputs_NOT_FOR_INSTALL
+          path: |
+            stock/official_hpro.bin
+            stock/build/firmware/portapack-mayhem-firmware.bin
+            stock/build/firmware/application/application.elf
+            stock/build/firmware/application/application.bin
+            stock/build/firmware/baseband/PBTR.bin
+            stock/build/firmware/baseband/PSPE.bin
+            custom/build/firmware/application/CMakeFiles/application.elf.dir/external/ble_rx_plus/*.cpp.obj
+            custom/build/firmware/application/CMakeFiles/application.elf.dir/external/wifi_analyzer/*.cpp.obj
+            custom/build/firmware/application/CMakeFiles/application.elf.dir/external/looking_glass_plus/*.cpp.obj
           if-no-files-found: warn
       - name: Package apps only (no firmware flash)
         uses: actions/upload-artifact@v4

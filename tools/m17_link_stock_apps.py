@@ -7,6 +7,7 @@ import re
 import struct
 import subprocess
 import sys
+import traceback
 
 stock, custom, output = map(pathlib.Path, sys.argv[1:])
 official = (stock / "official_hpro.bin").read_bytes()
@@ -72,14 +73,21 @@ stock_symbols = symbols(reference)
 # Link with the original reference ELF as an address-only input. The M0 is not rebuilt with
 # custom source dependencies. All undefined references must resolve from that ELF, or fail.
 # All code/rodata/static state emitted by each app's own translation units stays in its own RAM.
-for app,tag in apps.items():
+def link_app(app, tag):
     m4 = (sbuild / "baseband" / (tag.decode()+".bin")).read_bytes()
     require(len(m4)%4==0, app+": unaligned M4")
     # Copy the checksum to a 4-byte guard, not the app's first word.
     addr = 0x10080000 + len(m4) + 4
     directory = cbuild / "application/CMakeFiles/application.elf.dir/external" / app
-    objs = sorted(directory.glob("*.cpp.o"))
-    require(len(objs)==2, f"{app}: missing object files: {objs}")
+    # CMake cross-compilation emits .obj, while some other generators emit .o.
+    objs = []
+    for stem in ("main.cpp", app + ".cpp"):
+        matches = [directory / (stem + suffix) for suffix in (".obj", ".o")]
+        matches = [p for p in matches if p.is_file()]
+        require(len(matches) == 1, f"{app}: expected one object for {stem}; found {matches}; directory entries: {sorted(p.name for p in directory.glob('*'))}")
+        objs.append(matches[0])
+    print(f"{app}: linking {[str(p) for p in objs]}", flush=True)
+    (work / (app + ".object-undefined.txt")).write_text(run("arm-none-eabi-nm", "-u", *objs))
     lds = work / (app+".ld")
     lds.write_text(f"""
 MEMORY {{ appmem (rwx) : ORIGIN = {addr:#x}, LENGTH = 32K }}
@@ -157,6 +165,17 @@ SECTIONS {{
     require(sum(x[0] for x in struct.iter_unpack("<I",data))&0xffffffff==0,app+": checksum")
     (work/(app+".ppma")).write_bytes(data)
     print(f"PASS {app}: {len(data)} bytes, {len(imported)} imported stock symbols, entry={entry:#x}, version={version:#x}, SHA256={sha(data)}")
+# Report all app link failures in a single build instead of stopping at the first one.
+failures = []
+for app, tag in apps.items():
+    try:
+        link_app(app, tag)
+    except Exception as exc:
+        detail = traceback.format_exc()
+        (work / (app + ".error.txt")).write_text(detail)
+        print(detail, flush=True)
+        failures.append(f"{app}: {exc}")
+require(not failures, "Link/validation failed:\n" + "\n".join(failures))
 # Atomic release gate: do not publish a partial package.
 appdir=output/"APPS"
 appdir.mkdir()

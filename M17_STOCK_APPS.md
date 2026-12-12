@@ -11,3 +11,7 @@ If the reference differs or an app cannot resolve against stock symbols, inspect
 ## Reproducible build timestamp
 
 Official release artifact 16471324328 (SHA256 02a9f38cedcea11d699525880f445c6f709d554cc16f9a8116573bf95e9f7abc) contains shell build date `Dec 11 2026` at 0xBBB0F and time `00:15:18` at 0xBBB36. The first reference attempt differed in seven M0 bytes, first at 0xBBB14 within that date. Set SOURCE_DATE_EPOCH to the official timestamp for the unmodified reference build. Keep the full exact-byte comparison gate unchanged; this is a reproducibility fix, not a version or comparison bypass.
+
+## Link input fix
+
+Run 48985894422 proved the full official 4 MiB firmware exactly matches the unmodified rebuilt image. All six custom C++ compilation steps succeeded. The independent linker then failed because CMake produced `.cpp.obj` rather than `.cpp.o`. Both supported object suffixes are now checked explicitly for each translation unit. All three independent link checks are attempted, but only a complete passing package is published. On failure, preserve verified reference ELF and app objects as diagnostic inputs to permit link-only iteration without rebuilding firmware. No reference-verification checks are relaxed.
