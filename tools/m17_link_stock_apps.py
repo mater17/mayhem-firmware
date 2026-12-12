@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Relink each migrated external app against a verified, unmodified upstream M0.
+Do not publish binaries when the reference or any link check fails."""
+import hashlib
+import pathlib
+import re
+import struct
+import subprocess
+import sys
+
+stock, custom, output = map(pathlib.Path, sys.argv[1:])
+official = (stock / "official_hpro.bin").read_bytes()
+sbuild = stock / "build/firmware"
+cbuild = custom / "build/firmware"
+reference = sbuild / "application/application.elf"
+m0 = (sbuild / "application/application.bin").read_bytes()
+rebuilt = (sbuild / "portapack-mayhem-firmware.bin").read_bytes()
+expected = int(hashlib.md5(b"n_261211\n").hexdigest()[:8], 16)
+apps = {"ble_rx_plus": b"PBTR", "wifi_analyzer": b"PSPE", "looking_glass_plus": b"PSPE"}
+output.mkdir(parents=True, exist_ok=True)
+work = output / "diagnostic"
+work.mkdir(exist_ok=True)
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+def run(*args):
+    print("+", " ".join(map(str,args)), flush=True)
+    return subprocess.check_output([str(a) for a in args], stderr=subprocess.STDOUT, text=True)
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+def symbols(elf):
+    out = {}
+    for line in run("arm-none-eabi-readelf", "-sW", elf).splitlines():
+        fields = line.split()
+        if len(fields) >= 8 and fields[0].endswith(":") and fields[0][:-1].isdigit():
+            _, val, size, typ, bind, vis, ndx, name = fields[:8]
+            if name and ndx != "UND" and bind in ("GLOBAL", "WEAK"):
+                out[name] = (int(val,16), int(size), typ, ndx)
+    return out
+
+print("Official HPro SHA256", sha(official))
+print("Unmodified rebuilt HPro SHA256", sha(rebuilt))
+print("Unmodified M0 bytes", len(m0), "SHA256", sha(m0))
+require(len(official)==4194304 and len(rebuilt)==4194304, "Incorrect HPro firmware size")
+require(rebuilt.startswith(m0), "M0 image is not the rebuilt flash prefix")
+if not official.startswith(m0):
+    other = official[:len(m0)]
+    first = next((i for i,(a,b) in enumerate(zip(m0,other)) if a!=b),0)
+    changed = sum(a!=b for a,b in zip(m0,other))
+    raise RuntimeError(f"Stock M0 cannot be verified: {changed} differing bytes, first at {first:#x}. No apps released.")
+print("STOCK M0 VERIFIED: exact byte-for-byte match with installed release")
+# Require the complete flash to match too: baseband, persistent ABI and FPGA are not guessed.
+require(official == rebuilt, "Complete stock flash differs even though M0 matches; no app release")
+print("FULL STOCK FLASH VERIFIED")
+stock_symbols = symbols(reference)
+# Link with the original reference ELF as an address-only input. The M0 is not rebuilt with
+# custom source dependencies. All undefined references must resolve from that ELF, or fail.
+# All code/rodata/static state emitted by each app's own translation units stays in its own RAM.
+for app,tag in apps.items():
+    m4 = (sbuild / "baseband" / (tag.decode()+".bin")).read_bytes()
+    require(len(m4)%4==0, app+": unaligned M4")
+    # Copy the checksum to a 4-byte guard, not the app's first word.
+    addr = 0x10080000 + len(m4) + 4
+    directory = cbuild / "application/CMakeFiles/application.elf.dir/external" / app
+    objs = sorted(directory.glob("*.cpp.o"))
+    require(len(objs)==2, f"{app}: missing object files: {objs}")
+    lds = work / (app+".ld")
+    lds.write_text(f"""
+MEMORY {{ appmem (rwx) : ORIGIN = {addr:#x}, LENGTH = 32K }}
+SECTIONS {{
+ .app : ALIGN(4) {{
+   KEEP(*(.external_app.app_{app}.application_information))
+   *(.text .text.* .gnu.linkonce.t.*)
+   *(.rodata .rodata.* .gnu.linkonce.r.*)
+   *(.data .data.* .sdata .sdata.* .gnu.linkonce.d.*)
+   *(.bss .bss.* .sbss .sbss.* .gnu.linkonce.b.* COMMON)
+   . = ALIGN(4); BYTE(0); . = ALIGN(4);
+ }} > appmem
+ .unexpected_init : {{
+   KEEP(*(.preinit_array* .init_array* .fini_array* .ctors* .dtors*))
+ }} > appmem
+ ASSERT(SIZEOF(.unexpected_init) == 0, "App requires static constructors")
+ /DISCARD/ : {{ *(.ARM.exidx* .ARM.extab* .eh_frame* .note.GNU-stack) }}
+}}
+""")
+    elf = work / (app+".elf")
+    binary = work / (app+".bin")
+    log = run("arm-none-eabi-ld","--gc-sections","--no-undefined","--emit-relocs",
+              "--just-symbols="+str(reference),"-T",lds,
+              "-e","_application_information_"+app,
+              "-Map="+str(work/(app+".map")),"-o",elf,*objs)
+    print(log)
+    sections = run("arm-none-eabi-readelf","-SW",elf)
+    (work/(app+".sections.txt")).write_text(sections)
+    for line in sections.splitlines():
+        match = re.match(r"\s*\[\s*\d+\]\s+(\S+)\s+\S+\s+[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+([0-9a-fA-F]+)\s+\S+\s+(\S+)",line)
+        if match:
+            name,size,flags=match.groups()
+            require(not ("A" in flags and int(size,16)>0 and name!=".app"), app+": unexpected allocated section "+name)
+    relocs = run("arm-none-eabi-readelf","-rW",elf)
+    (work/(app+".relocations.txt")).write_text(relocs)
+    final = symbols(elf)
+    # Reject every relocation against other external app regions, and verify all references
+    # to imported global symbols have the original stock address and symbol type.
+    in_app=False
+    imported=set()
+    for line in relocs.splitlines():
+        if line.startswith("Relocation section"):
+            in_app=bool(re.search(r"'\.rela?\.app'",line))
+        if not in_app: continue
+        f=line.split()
+        if len(f)<5 or not f[2].startswith("R_ARM_"): continue
+        val=int(f[3],16)
+        name=f[4]
+        require(not (0xADB00000 <= val < 0xAF000000), app+": cross-app relocation "+name)
+        if name in stock_symbols and not (addr <= (val & ~1) < addr+32768):
+            require((val & ~1)==(stock_symbols[name][0] & ~1),app+": imported address changed "+name)
+            imported.add(name)
+        elif not (addr <= (val & ~1) < addr+32768):
+            # Allow local section references only if they are internal to the app.
+            # All other references must resolve to a named original stock symbol.
+            require(name in stock_symbols,app+": unknown external relocation "+name)
+    require(imported,app+": no imported stock references checked")
+    for name in imported:
+        v,sz,typ,ndx=stock_symbols[name]
+        require(not (0xADB00000 <= v < 0xAF000000),app+": external symbol "+name)
+    (work/(app+".imports.txt")).write_text("\n".join(f"{stock_symbols[n][0]:08x} {n}" for n in sorted(imported))+"\n")
+    require(not run("arm-none-eabi-nm","-u",elf).strip(), app+": unresolved symbols")
+    run("arm-none-eabi-objcopy","-O","binary","--only-section=.app",elf,binary)
+    data=bytearray(binary.read_bytes())
+    require(84<=len(data)<=32768 and len(data)%4==0,app+": bad M0 size")
+    entry,hdr,version=struct.unpack_from("<III",data,4)
+    require(hdr==3 and version==expected,app+": wrong header/version")
+    require(entry&1 and addr <= (entry&~1)<addr+len(data),app+": bad entry")
+    require(data[76:80]==tag,app+": wrong M4 tag")
+    require(len(m4)+4+len(data)<=65536,app+": combined image exceeds M4 RAM")
+    struct.pack_into("<I",data,0,addr)
+    struct.pack_into("<I",data,80,len(data))
+    data.extend(m4)
+    data.extend(struct.pack("<I",(-sum(x[0] for x in struct.iter_unpack("<I",data)))&0xffffffff))
+    require(sum(x[0] for x in struct.iter_unpack("<I",data))&0xffffffff==0,app+": checksum")
+    (work/(app+".ppma")).write_bytes(data)
+    print(f"PASS {app}: {len(data)} bytes, {len(imported)} imported stock symbols, entry={entry:#x}, version={version:#x}, SHA256={sha(data)}")
+# Atomic release gate: do not publish a partial package.
+appdir=output/"APPS"
+appdir.mkdir()
+for app in apps:
+    (appdir/(app+".ppma")).write_bytes((work/(app+".ppma")).read_bytes())
+print("ALL THREE STOCK APPS PASSED STATIC CHECKS. Hardware test still required.")

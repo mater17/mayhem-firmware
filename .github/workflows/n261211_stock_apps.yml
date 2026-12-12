@@ -1,0 +1,55 @@
+name: n_261211 stock firmware only app build
+on:
+  push:
+    branches: [dev/n261211-stock-apps]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5a2d755e436bfb364c1058334e7387ba322cc96a
+          path: stock
+          fetch-depth: 0
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          path: custom
+          fetch-depth: 0
+          submodules: recursive
+      - name: Build ARM toolchain
+        run: docker build -t portapack-stock -f custom/dockerfile-nogit custom
+      - name: Build exact unmodified upstream reference
+        run: docker run --rm -e VERSION_STRING=n_261211 -v "${{ github.workspace }}/stock:/havoc" portapack-stock make -DBOARD=PRALINE
+      - name: Compile migrated app sources
+        run: docker run --rm -e VERSION_STRING=n_261211 -v "${{ github.workspace }}/custom:/havoc" portapack-stock make -DBOARD=PRALINE
+      - name: Download official firmware for verification
+        run: |
+          set -eux
+          curl -fL --retry 3 https://github.com/portapack-mayhem/mayhem-firmware/releases/download/nightly-tag-2026-12-11/FIRMWARE_mayhem_nightly_n_261211.zip -o /tmp/official.zip
+          unzip -p /tmp/official.zip firmware/firmware_hpro.bin > stock/official_hpro.bin
+          test "$(stat -c%s stock/official_hpro.bin)" = 4194304
+      - name: Relink apps against stock M0 and verify
+        run: |
+          set -o pipefail
+          mkdir -p output
+          docker run --rm --entrypoint python3 -v "${{ github.workspace }}/stock:/stock:ro" -v "${{ github.workspace }}/custom:/havoc:ro" -v "${{ github.workspace }}/output:/output" portapack-stock /havoc/tools/m17_link_stock_apps.py /stock /havoc /output 2>&1 | tee output/stock-link-report.txt
+      - name: Upload diagnostic report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n261211_stock_link_diagnostics
+          path: |
+            output/stock-link-report.txt
+            output/diagnostic/*.txt
+          if-no-files-found: warn
+      - name: Package apps only (no firmware flash)
+        uses: actions/upload-artifact@v4
+        with:
+          name: HPro_n261211_stock_APPS
+          path: output/APPS/
+          if-no-files-found: error
