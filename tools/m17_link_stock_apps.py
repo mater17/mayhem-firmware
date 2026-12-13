@@ -87,8 +87,14 @@ require(sha(official) == "02a9f38cedcea11d699525880f445c6f709d554cc16f9a8116573b
 def link_app(app, tag):
     m4 = (sbuild / "baseband" / (tag.decode()+".bin")).read_bytes()
     require(len(m4)%4==0, app+": unaligned M4")
-    # Copy the checksum to a 4-byte guard, not the app's first word.
-    addr = 0x10080000 + len(m4) + 4
+    # The loader copies the M4 image AND the trailing checksum into M4 RAM.
+    # Reserve that word and round UP to the actual 8-byte input alignment.
+    # objcopy emits the section's first byte, not padding from MEMORY origin.
+    # A misaligned origin made ld move .app up by 4 bytes while the header
+    # retained the lower origin, shifting all instructions/pointers on load.
+    m4_end = 0x10080000 + len(m4) + 4
+    addr = (m4_end + 7) & ~7
+    print(f"{app}: M4 end including checksum={m4_end:#x}, aligned M0 origin={addr:#x}", flush=True)
     directory = cbuild / "application/CMakeFiles/application.elf.dir/external" / app
     # CMake cross-compilation emits .obj, while some other generators emit .o.
     objs = []
@@ -130,6 +136,12 @@ SECTIONS {{
     print(log)
     sections = run("arm-none-eabi-readelf","-SW",elf)
     (work/(app+".sections.txt")).write_text(sections)
+    match = re.search(r"^\s*\[\s*\d+\]\s+\.app\s+PROGBITS\s+([0-9a-fA-F]+)\s+[0-9a-fA-F]+\s+([0-9a-fA-F]+)\s+.*?\s+(\d+)\s*$", sections, re.M)
+    require(match is not None, app+": .app section missing")
+    section_vma, section_size, section_align = int(match[1],16), int(match[2],16), int(match[3])
+    require(section_vma == addr, f"{app}: ELF .app VMA {section_vma:#x} != loader address {addr:#x}")
+    require(section_align > 0 and addr % section_align == 0, app+": incorrect section alignment")
+    print(f"{app}: ELF VMA == loader address {addr:#x}; section alignment={section_align}", flush=True)
     for line in sections.splitlines():
         match = re.match(r"\s*\[\s*\d+\]\s+(\S+)\s+\S+\s+[0-9a-fA-F]+\s+[0-9a-fA-F]+\s+([0-9a-fA-F]+)\s+\S+\s+(\S+)",line)
         if match:
@@ -138,6 +150,8 @@ SECTIONS {{
     relocs = run("arm-none-eabi-readelf","-rW",elf)
     (work/(app+".relocations.txt")).write_text(relocs)
     final = symbols(elf)
+    header_symbol = "_application_information_" + app
+    require(header_symbol in final and final[header_symbol][0] == section_vma, app+": application header is not the first byte of .app")
     # Reject every relocation against other external app regions, and verify all references
     # to imported global symbols have the original stock address and symbol type.
     in_app=False
@@ -167,11 +181,12 @@ SECTIONS {{
     run("arm-none-eabi-objcopy","-O","binary","--only-section=.app",elf,binary)
     data=bytearray(binary.read_bytes())
     require(84<=len(data)<=32768 and len(data)%4==0,app+": bad M0 size")
+    require(len(data)==section_size, app+": objcopy size differs from ELF section")
     entry,hdr,version=struct.unpack_from("<III",data,4)
     require(hdr==3 and version==expected,app+": wrong header/version")
     require(entry&1 and addr <= (entry&~1)<addr+len(data),app+": bad entry")
     require(data[76:80]==tag,app+": wrong M4 tag")
-    require(len(m4)+4+len(data)<=65536,app+": combined image exceeds M4 RAM")
+    require(addr >= m4_end and addr + len(data) <= 0x10090000, app+": loaded app overlaps M4 or exceeds RAM")
     struct.pack_into("<I",data,0,addr)
     struct.pack_into("<I",data,80,len(data))
     data.extend(m4)
